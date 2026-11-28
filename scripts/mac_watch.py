@@ -49,7 +49,7 @@ def install():
         raise RuntimeError("Run prepare first")
     PLIST.parent.mkdir(parents=True, exist_ok=True)
     data = {"Label": LABEL, "ProgramArguments": [str(Path(sys.executable).absolute()), "-u", "-m", "src.local_watch"],
-            "WorkingDirectory": str(ROOT), "StartInterval": 180, "RunAtLoad": True,
+            "WorkingDirectory": str(ROOT), "StartInterval": 90, "RunAtLoad": True,
             "StandardOutPath": str(LOCAL / "stdout.log"),
             "StandardErrorPath": str(LOCAL / "stderr.log"), "ProcessType": "Background"}
     PLIST.write_bytes(plistlib.dumps(data))
