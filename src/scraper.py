@@ -229,7 +229,8 @@ def fetch_availability(target_dates: list[date]) -> dict:
     """
     from playwright.sync_api import sync_playwright
 
-    _cleanup_orphaned_chromium_homes()
+    if sys.platform != "darwin":
+        _cleanup_orphaned_chromium_homes()
 
     with sync_playwright() as p, tempfile.TemporaryDirectory(
         prefix="chromium-home-"
@@ -258,7 +259,7 @@ def fetch_availability(target_dates: list[date]) -> dict:
         # after start (reproduced locally -- every navigation then fails
         # with the context already closed), so --user-data-dir is set
         # indirectly via HOME instead.
-        browser = p.chromium.launch(
+        browser = p.chromium.launch(headless=True) if sys.platform == "darwin" else p.chromium.launch(
             args=[
                 "--headless",
                 "--enable-features=NetworkService,NetworkServiceInProcess",

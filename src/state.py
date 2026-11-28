@@ -1,5 +1,6 @@
 import json
 import os
+import tempfile
 import boto3
 
 
@@ -13,9 +14,18 @@ def load_state(path: str) -> dict:
 
 def save_state(path: str, data: dict) -> None:
     """Write `data` to `path` as sorted, indented JSON with a trailing newline."""
-    with open(path, "w", encoding="utf-8") as f:
-        json.dump(data, f, ensure_ascii=False, indent=2, sort_keys=True)
-        f.write("\n")
+    directory = os.path.dirname(os.path.abspath(path))
+    fd, temporary = tempfile.mkstemp(dir=directory, prefix=".state-", suffix=".json")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(data, f, ensure_ascii=False, indent=2, sort_keys=True)
+            f.write("\n")
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(temporary, path)
+    finally:
+        if os.path.exists(temporary):
+            os.unlink(temporary)
 
 
 def load_state_s3(bucket: str, key: str) -> dict:

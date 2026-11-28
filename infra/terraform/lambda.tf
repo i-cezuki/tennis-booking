@@ -71,10 +71,9 @@ resource "aws_iam_role_policy" "scheduler_invoke" {
 resource "aws_scheduler_schedule" "watcher" {
   name       = "${var.project_name}-schedule"
   group_name = "default"
-  # Enabled in Task 8, at the same time the old GitHub Actions cron
-  # trigger was removed, so the two triggers never ran in parallel and
-  # never double-notified Discord for the same opening.
-  state = "ENABLED"
+  # Production polling moved to the Mac mini LaunchAgent. Keep the legacy
+  # trigger disabled to prevent duplicate notifications after an apply.
+  state = "DISABLED"
 
   flexible_time_window {
     mode = "OFF"

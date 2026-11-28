@@ -68,3 +68,13 @@ def test_save_state_s3_output_is_sorted_indented_json_with_trailing_newline():
 
     body = s3.get_object(Bucket="test-bucket", Key="state.json")["Body"].read().decode("utf-8")
     assert body == '{\n  "a": 2,\n  "b": 1\n}\n'
+
+
+def test_failed_local_save_preserves_previous_snapshot(tmp_path):
+    import pytest
+    path = tmp_path / "state.json"
+    save_state(str(path), {"previous": True})
+    with pytest.raises(TypeError):
+        save_state(str(path), {"invalid": object()})
+    assert load_state(str(path)) == {"previous": True}
+    assert list(tmp_path.iterdir()) == [path]

@@ -1,13 +1,8 @@
 name: Build and deploy watcher Lambda
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - "src/**"
-      - "Dockerfile"
-      - "requirements.txt"
-      - ".github/workflows/deploy.yml"
+  # Legacy AWS deployment; production polling now runs on the Mac mini.
+  workflow_dispatch: {}
 
 permissions:
   id-token: write
