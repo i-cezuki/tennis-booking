@@ -50,6 +50,41 @@ macOS launchd（約90秒ごと）
 
 本体の自動スリープを無効にしてください。監視間隔は厳密な時刻保証ではなく、Macの負荷やスリープなどの影響を受けます。
 
+## ローカルダッシュボード
+
+ブラウザで **http://127.0.0.1:8765** を開くと、CloudWatch風の監視画面を表示できます。このMac内だけでアクセス可能で、外部公開やクラウドへの履歴転送は行いません。追加のPythonパッケージは不要です。
+
+- 最終成功時刻と、正常・失敗・停止・監視時間外・長時間成功なしの状態表示
+- 過去1時間／6時間／24時間／7日間の成功率、実行回数、失敗・中断数、平均／95パーセンタイル実行時間
+- 時系列の実行ステータスと、成功／失敗・中断／実行中による絞り込み
+- 各実行の取得枠数、新しい空きの数、出力ログ、エラー詳細
+- `watch.log`／`stderr.log`／`stdout.log` の末尾48KBを表示・コピー
+- 画面は10秒ごとに自動更新。Webhook URLは表示時・履歴保存時に伏せ字へ変換
+
+```bash
+cd ~/github/tennis-booking
+
+# ブラウザで開く
+venv311/bin/python scripts/mac_dashboard.py open
+
+# サービスの状態確認
+venv311/bin/python scripts/mac_dashboard.py status
+
+# 初回のみ：ログイン時の自動起動と常駐を登録
+venv311/bin/python scripts/mac_dashboard.py install
+
+# ダッシュボードだけ停止・登録解除（空き監視は継続）
+venv311/bin/python scripts/mac_dashboard.py uninstall
+```
+
+現在のMacには登録済みです。自動起動設定は `~/Library/LaunchAgents/jp.tennis-booking.dashboard.plist` です。ブラウザを閉じても監視と履歴保存は続きます。ダッシュボードのPythonコードを更新した場合は、ダッシュボードだけ `uninstall` → `install` で再起動してください。HTML・CSS・JavaScriptの変更はページ再読み込みで反映されます。
+
+実行履歴は `.local/history.sqlite3` に保存し、30日を過ぎた記録は自動削除します。SQLiteは削除済み領域を後続の記録に再利用します。各実行の出力ログとエラー詳細はそれぞれ最大32,000文字に制限します。ログファイルの約28MB上限とは別の保存領域です。
+
+導入前の `watch.log` から成功・失敗履歴を初回起動時に取り込みます。過去ログの実行時間は不明なので「未計測」と表示し、時間の平均・95パーセンタイルの集計から除外します。古い履歴の実行日時は完了ログの時刻です。強制終了などで完了記録が残らない実行は「中断」として扱います。時間帯・重複実行防止によるスキップは実行回数に含めません。
+
+ダッシュボードが開けない場合は `status` で起動状態を確認してください。手動で調査する場合はサービスを停止してから `venv311/bin/python -m src.dashboard` で起動するとエラーをターミナルに表示できます。ポート8765を他のアプリが使用している場合は競合します。
+
 ## 日常の使い方
 
 以下はリポジトリのディレクトリで実行します。
@@ -141,6 +176,11 @@ LaunchAgentの設定ファイルは `~/Library/LaunchAgents/jp.tennis-booking.wa
 | `src/diff.py` | 新しく空いた枠の検出 |
 | `src/notify.py` | Discordへの通知 |
 | `src/state.py` | ローカル／旧S3の状態読み書き |
+| `src/dashboard.py` | ローカル専用のダッシュボードHTTPサーバー・読み取りAPI |
+| `src/run_history.py` | 実行履歴の保存・30日保持・過去ログ取込 |
+| `dashboard/` | ダッシュボードのHTML・CSS・JavaScript |
+| `scripts/mac_dashboard.py` | ダッシュボードの登録・停止・状態確認・ブラウザ起動 |
+| `.local/history.sqlite3` | 実行履歴。Git管理対象外 |
 | `src/log_cleanup.py` | 起動ログの容量制限とバックアップ削除 |
 | `scripts/mac_watch.py` | 準備・取得テスト・登録・停止・状態確認 |
 | `.local/config.json` | Discord設定。権限600、Git管理対象外 |
