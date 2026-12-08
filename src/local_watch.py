@@ -14,6 +14,7 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 from src.log_cleanup import cleanup_logs
 from src import run_history
+from src.schedule import is_active_hour
 
 ROOT = Path(__file__).resolve().parents[1]
 LOCAL = ROOT / ".local"
@@ -47,7 +48,7 @@ def run():
         except BlockingIOError:
             return
         cleanup_logs(LOCAL)
-        if not 7 <= datetime.now(ZoneInfo("Asia/Tokyo")).hour <= 23:
+        if not is_active_hour(datetime.now(ZoneInfo("Asia/Tokyo")).hour):
             return
         handler = RotatingFileHandler(LOCAL / "watch.log", maxBytes=2_000_000, backupCount=5)
         logging.basicConfig(handlers=[handler], level=logging.INFO,

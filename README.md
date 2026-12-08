@@ -14,7 +14,7 @@
 | 対象日 | 日本時間の今日を含む14日間のうち、土曜・日曜・日本の祝日 |
 | 対象時間枠 | サイトの時間帯別空き状況に表示される枠 |
 | 確認間隔 | 90秒（1分30秒） |
-| 監視時間帯 | 毎日7:00〜23:59 JST。0〜6時台は空き取得を行わずログの掃除だけ実行 |
+| 監視時間帯 | 毎日4:00〜翌1:00 JST（1:00は含まない）。1:00〜3:59は空き取得を行わずログの掃除だけ実行 |
 | 通知条件 | 前回「○」ではなかった枠が「○」になったとき。前回「－」だった枠は通知対象外 |
 | 通知内容 | 日付・コート・時間帯・予約サイトのリンク |
 | ブラウザ | PlaywrightのヘッドレスChromium |
@@ -78,7 +78,7 @@ macOS launchd（約90秒ごと）
   → src.local_watch
       → ファイルロックで重複実行を防止
       → ログのローテーション・古いバックアップの削除
-      → 時間帯を確認（7〜23時台）
+      → 時間帯を確認（4:00〜翌1:00未満）
       → Chromiumで空き状況を取得
       → 自動予約が有効なら、予定表・日付・上限・既存予約を確認して申込
       → 新しい空きと自動予約の結果をDiscordへ通知
@@ -290,7 +290,7 @@ venv311/bin/python -m playwright install chromium
 
 | 症状 | 確認すること |
 | --- | --- |
-| `last_success` が更新されない | 7〜23時台か、ログイン中か、本体がスリープしていないか、`status` とログを確認 |
+| `last_success` が更新されない | 4:00〜翌1:00未満か、ログイン中か、本体がスリープしていないか、`status` とログを確認 |
 | サービスが見つからない | `install` が済んでいるか確認 |
 | Chromiumが見つからない | `venv311/bin/python -m playwright install chromium` を実行 |
 | `Polling failed` が続く | `watch.log` の例外、ネット接続、サイトの休止・画面変更、`failure.png` を確認 |
@@ -306,4 +306,4 @@ MacではLinux/Lambda専用の3件（Chromium HOME、孤児ディレクトリ掃
 venv311/bin/python -m pytest -q -k 'not uses_unique_chromium_home and not cleans_up_orphaned and not launches_chromium_with_core_dumps'
 ```
 
-予約サイトの画面構成が変わった場合は `src/scraper.py`、対象日数は `src/main.py`、Macの監視時間帯は `src/local_watch.py`、実行間隔は `scripts/mac_watch.py` の `StartInterval` を変更します。実行間隔を変えた場合はLaunchAgentを登録し直してください。タイムアウトとの整合性も確認します。
+予約サイトの画面構成が変わった場合は `src/scraper.py`、対象日数は `src/main.py`、Macの監視時間帯は `src/schedule.py`、実行間隔は `scripts/mac_watch.py` の `StartInterval` を変更します。実行間隔を変えた場合はLaunchAgentを登録し直してください。タイムアウトとの整合性も確認します。

@@ -15,6 +15,7 @@ from zoneinfo import ZoneInfo
 import os
 
 from src import run_history, booking_store
+from src.schedule import is_active_hour
 
 ROOT = Path(__file__).resolve().parents[1]
 LOCAL = ROOT / '.local'
@@ -62,12 +63,12 @@ def snapshot(directory, hours=24, now=None, watcher=None):
             row['status'] = 'interrupted'
             row['error'] = '完了記録がありません（150秒の実行上限を超過）'
     watcher = watcher_info() if watcher is None else watcher
-    active_hours = 7 <= datetime.fromtimestamp(now, TZ).hour <= 23
+    active_hours = is_active_hour(datetime.fromtimestamp(now, TZ).hour)
     running = bool(latest and latest['status'] == 'running' and now - latest['started_at'] <= 180)
     if watcher['loaded'] is False:
         health, reason = 'stopped', '監視サービスが停止しています'
     elif not active_hours:
-        health, reason = 'scheduled', '監視時間外です。次回は07:00以降に確認します'
+        health, reason = 'scheduled', '監視時間外です。次回は04:00以降に確認します'
     elif completed_latest and completed_latest['status'] in ('failed', 'interrupted'):
         health, reason = 'error', '直近の実行でエラーが発生しました'
     elif latest and latest['status'] == 'running' and not running:
