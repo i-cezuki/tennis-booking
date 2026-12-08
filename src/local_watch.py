@@ -68,6 +68,7 @@ def run():
             config = json.loads((LOCAL / "config.json").read_text())
             os.environ.pop("DISCORD_WEBHOOK_SSM_PARAM", None)
             os.environ.update(STATE_BACKEND="local", STATE_PATH=str(LOCAL / "state.json"),
+                              BOOKING_LOCAL_DIR=str(LOCAL),
                               DISCORD_WEBHOOK_URL=config["webhook_url"])
             if not (LOCAL / "state.json").exists():
                 raise RuntimeError("Missing state: prepare migration before enabling polling")

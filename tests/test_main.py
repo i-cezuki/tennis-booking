@@ -368,3 +368,27 @@ def test_lambda_handler_logs_memory_diagnostics_even_when_main_raises(monkeypatc
         pass
 
     assert diag_calls == [True]
+
+
+def test_auto_booking_runs_before_discord_and_reports_result(tmp_path, monkeypatch):
+    from src import booking_store, auto_booking
+    state = tmp_path / 'state.json'
+    state.write_text('{}')
+    monkeypatch.setenv('STATE_PATH', str(state))
+    monkeypatch.setenv('STATE_BACKEND', 'local')
+    monkeypatch.setenv('DISCORD_WEBHOOK_URL', 'https://example.test/webhook')
+    monkeypatch.delenv('DISCORD_WEBHOOK_SSM_PARAM', raising=False)
+    monkeypatch.setenv('BOOKING_LOCAL_DIR', str(tmp_path))
+    booking_store.configure(tmp_path, enabled=True)
+    monkeypatch.setattr(main_module, 'fetch_availability', lambda dates: {'2026-12-12': {'A面': {'9:00〜11:00': '○'}}})
+    events = []
+    def book(openings, directory):
+        events.append('book')
+        return {**openings[0], 'status': 'success', 'fee': 2400, 'receipt': '123456'}
+    monkeypatch.setattr(auto_booking, 'book_detected', book)
+    def notify(url, content):
+        assert '自動予約が完了' in content and '2,400円' in content
+        events.append('notify')
+    monkeypatch.setattr(main_module, 'send_discord_notification', notify)
+    main_module.main()
+    assert events == ['book', 'notify']

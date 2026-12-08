@@ -54,3 +54,32 @@ def test_error_details_and_raw_logs_hide_webhook_credentials(server):
     status, body, _ = request(instance, '/api/logs?name=stderr.log')
     assert status == 200 and 'secret' not in json.loads(body)['text']
     assert request(instance, '/api/runs/missing')[0] == 404
+
+
+def post(instance, path, payload, *, authorized=True):
+    import src.dashboard as dashboard
+    connection = http.client.HTTPConnection(*instance.server_address, timeout=5)
+    headers = {'Host': '127.0.0.1:8765', 'Content-Type': 'application/json'}
+    if authorized:
+        headers.update({'Origin': 'http://127.0.0.1:8765', 'X-Courtwatch-Token': dashboard.BOOKING_TOKEN})
+    connection.request('POST', path, json.dumps(payload), headers)
+    response = connection.getresponse()
+    result = response.status, json.loads(response.read())
+    connection.close()
+    return result
+
+
+def test_ng_calendar_writes_require_same_origin_token(server):
+    instance, directory = server
+    assert post(instance, '/api/booking/block', {'day': '2026-12-19', 'blocked': True}, authorized=False)[0] == 403
+    assert post(instance, '/api/booking/block', {'day': '2026-12-19', 'blocked': True})[0] == 200
+    status, data, _ = request(instance, '/api/booking')
+    assert status == 200
+    assert json.loads(data)['blocked_dates'] == ['2026-12-19']
+    assert post(instance, '/api/booking/block', {'day': '2026-02-31', 'blocked': True})[0] == 400
+    assert post(instance, '/api/booking/settings', {'enabled': True})[0] == 400
+    from src import booking_store
+    booking_store.record_setting(directory, 'auth_checked_at', 1)
+    booking_store.record_setting(directory, 'flow_checked_at', 1)
+    assert post(instance, '/api/booking/settings', {'enabled': True})[0] == 200
+    assert booking_store.settings(directory)['enabled'] is True

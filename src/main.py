@@ -74,9 +74,39 @@ def main() -> None:
 
     openings = find_new_openings(old_state, new_state)
     print(f"[info] {len(openings)} new opening(s)")
-    if openings:
-        message = build_message(openings)
-        send_discord_notification(webhook_url, message)
+    booking_result = None
+    booking_error = None
+    booking_directory = os.environ.get("BOOKING_LOCAL_DIR")
+    if booking_directory:
+        from pathlib import Path
+        from src import booking_store
+        from src.auto_booking import book_detected
+        directory = Path(booking_directory)
+        if booking_store.settings(directory)["enabled"]:
+            print("[booking] automatic reservation is enabled")
+            # Re-evaluate open slots so an NG date becoming available or
+            # reaching the four-day cutoff does not miss a reservation.
+            candidates = [{"date": day, "court": court, "slot": slot}
+                          for day, courts in new_state.items()
+                          for court, slots in courts.items()
+                          for slot, symbol in slots.items() if symbol == "○"]
+            try:
+                booking_result = book_detected(candidates, directory)
+            except Exception as error:
+                # The booking module sanitises login errors before raising.
+                print("[booking] " + str(error), file=sys.stderr)
+                if booking_store.record_error(directory, str(error)):
+                    booking_error = "自動予約でエラーが発生しました。ダッシュボードで確認してください。\n" + str(error)
+    message = build_message(openings) if openings else ""
+    if booking_result:
+        result = booking_result
+        message += ("\n\n✅ 自動予約が完了しました\n"
+                    f"{result['date']} {result['court']} {result['slot']}\n"
+                    f"料金: {result['fee']:,}円 / 予約番号: {result['receipt']}")
+    if booking_error:
+        message += "\n\n" + booking_error
+    if message:
+        send_discord_notification(webhook_url, message.strip())
 
     print(f"[info] state {'changed' if new_state != old_state else 'unchanged'}")
 

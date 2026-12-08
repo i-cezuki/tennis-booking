@@ -79,12 +79,13 @@ def extract_date_tables(page) -> dict:
     return result
 
 
-def navigate_to_availability_page(page, target_dates: list[date]) -> None:
+def navigate_to_availability_page(page, target_dates: list[date], *, from_current_menu=False) -> None:
     """Drive `page` from the top page to the 時間帯別空き状況 page with
     `target_dates` selected for 駒場庭球場. After this call, page.content()
     contains the date-block tables that extract_date_tables() expects.
     """
-    page.goto(TOP_PAGE_URL)
+    if not from_current_menu:
+        page.goto(TOP_PAGE_URL)
     page.get_by_role("button", name="スポーツ施設").click()
     page.get_by_role("cell", name=FACILITY_NAME).click()
     page.get_by_role("link", name="次へ進む").click()

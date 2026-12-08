@@ -1,5 +1,5 @@
-"""Read-only monitoring dashboard, served only on this Mac's loopback."""
-from datetime import datetime
+"""Local monitoring dashboard and reservation exclusion calendar."""
+from datetime import datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import math
@@ -7,19 +7,21 @@ from pathlib import Path
 import plistlib
 import re
 import sqlite3
+import secrets
 import subprocess
 import time
 from urllib.parse import parse_qs, urlsplit
 from zoneinfo import ZoneInfo
 import os
 
-from src import run_history
+from src import run_history, booking_store
 
 ROOT = Path(__file__).resolve().parents[1]
 LOCAL = ROOT / '.local'
 ASSETS = ROOT / 'dashboard'
 TZ = ZoneInfo('Asia/Tokyo')
 PORT = 8765
+BOOKING_TOKEN = secrets.token_urlsafe(32)
 
 
 def watcher_info():
@@ -121,6 +123,36 @@ class Handler(BaseHTTPRequestHandler):
     def json(self, data, status=200):
         self.send(status, json.dumps(data, ensure_ascii=False).encode())
 
+    def do_POST(self):
+        allowed = (f'127.0.0.1:{PORT}', f'localhost:{PORT}')
+        if (self.headers.get('Host') not in allowed
+                or self.headers.get('Origin') not in tuple('http://' + host for host in allowed)
+                or self.headers.get('X-Courtwatch-Token') != BOOKING_TOKEN):
+            return self.json({'error': '保存元の画面を確認してください。再読み込みして再試行してください。'}, 403)
+        if self.headers.get('Content-Type') != 'application/json':
+            return self.json({'error': 'JSON required'}, 415)
+        try:
+            length = int(self.headers.get('Content-Length', '0'))
+            if not 0 < length <= 8192:
+                return self.json({'error': 'Invalid body size'}, 400)
+            data = json.loads(self.rfile.read(length))
+            path = urlsplit(self.path).path
+            if path == '/api/booking/block':
+                booking_store.set_blocked(self.directory, data['day'], data['blocked'])
+            elif path == '/api/booking/settings':
+                if set(data) != {'enabled'} or type(data['enabled']) is not bool:
+                    raise ValueError('有効・停止の指定を確認してください。')
+                if data['enabled'] and not all(booking_store.settings(self.directory).get(k) for k in ('auth_checked_at', 'flow_checked_at')):
+                    raise ValueError('先にログインと申込前の画面遷移テストを完了してください。')
+                booking_store.configure(self.directory, enabled=data['enabled'])
+            else:
+                return self.json({'error': 'Not found'}, 404)
+            return self.json({'ok': True})
+        except (ValueError, KeyError, TypeError) as error:
+            return self.json({'error': str(error)}, 400)
+        except (OSError, sqlite3.Error):
+            return self.json({'error': '保存できませんでした。再試行してください。'}, 503)
+
     def do_GET(self):
         # Reject DNS rebinding and do not offer CORS access from other sites.
         if self.headers.get('Host') not in (f'127.0.0.1:{PORT}', f'localhost:{PORT}'):
@@ -128,6 +160,15 @@ class Handler(BaseHTTPRequestHandler):
         url = urlsplit(self.path)
         query = parse_qs(url.query)
         try:
+            if url.path == '/api/booking':
+                data = booking_store.calendar(self.directory)
+                data['csrf_token'] = BOOKING_TOKEN
+                from src.dates import weekend_and_holiday_dates_in_range
+                today = datetime.now(TZ).date()
+                data['today'] = today.isoformat()
+                data['first_allowed_day'] = (today + timedelta(days=4)).isoformat()
+                data['eligible_dates'] = [d.isoformat() for d in weekend_and_holiday_dates_in_range(today, 120)]
+                return self.json(data)
             if url.path == '/api/status':
                 hours = int(query.get('hours', ['24'])[0])
                 if hours not in (1, 6, 24, 168):

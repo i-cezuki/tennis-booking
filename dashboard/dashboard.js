@@ -73,3 +73,58 @@ for(const tab of document.querySelectorAll('[data-log]'))tab.addEventListener('c
 $('copy-log').addEventListener('click',async()=>{try{await navigator.clipboard.writeText(logText);$('copy-log').textContent='コピーしました';}catch{$('copy-log').textContent='コピーできませんでした';}setTimeout(()=>$('copy-log').textContent='コピー',1800);});
 for(const link of document.querySelectorAll('nav a'))link.addEventListener('click',()=>{for(const a of document.querySelectorAll('nav a'))a.classList.toggle('active',a===link);});
 refresh();setInterval(refresh,10000);
+
+let bookingData=null, bookingBusy=false, calendarMonth=null;
+const dayId=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+function feedback(text,ok=false){$('booking-feedback').hidden=!text;$('booking-feedback').textContent=text;$('booking-feedback').classList.toggle('ok',ok);}
+async function saveBooking(path,data){
+ if(bookingBusy||!bookingData)return;
+ bookingBusy=true;
+ try{const response=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json','X-Courtwatch-Token':bookingData.csrf_token},body:JSON.stringify(data)});const result=await response.json();if(!response.ok)throw new Error(result.error||'保存できませんでした。');feedback('保存しました。',true);await refreshBooking();}
+ catch(error){feedback(error.message);}
+ finally{bookingBusy=false;}
+}
+function renderCalendar(){
+ if(!bookingData)return;
+ const [year,month]=calendarMonth.split('-').map(Number), first=new Date(year,month-1,1),last=new Date(year,month,0);
+ $('calendar-month').textContent=`${year}年${month}月`;
+ const container=$('calendar-days');container.replaceChildren();
+ const offset=(first.getDay()+6)%7;
+ for(let i=0;i<offset;i++)container.append(document.createElement('span'));
+ const blocked=new Set(bookingData.blocked_dates), eligible=new Set(bookingData.eligible_dates), records=bookingData.reservations;
+ for(let n=1;n<=last.getDate();n++){
+  const d=new Date(year,month-1,n),id=dayId(d),button=document.createElement('button');button.type='button';button.textContent=String(n);button.className='calendar-day';
+  const label=document.createElement('span'),record=records.find(r=>r.day===id&&['success','pending','unknown'].includes(r.status));
+  const tooSoon=id<bookingData.first_allowed_day;
+  button.disabled=!eligible.has(id)||tooSoon||!!record;
+  if(record){label.textContent=record.status==='success'?'予約済み':'結果要確認';button.classList.add('reserved');}
+  else if(tooSoon){label.textContent=id<bookingData.today?'過去':'3日以内';}
+  else if(!eligible.has(id)){label.textContent='対象外';}
+  else if(blocked.has(id)){label.textContent='予約NG';button.classList.add('blocked');}
+  else{label.textContent='予約可';}
+  button.setAttribute('aria-label',`${year}年${month}月${n}日 ${label.textContent}`);button.setAttribute('aria-pressed',String(blocked.has(id)));if(id===bookingData.today)button.classList.add('today');button.append(label);
+  button.addEventListener('click',()=>saveBooking('/api/booking/block',{day:id,blocked:!blocked.has(id)}));container.append(button);
+ }
+}
+function renderBooking(){
+ const d=bookingData;
+ $('booking-state').textContent=d.settings.enabled?'有効':'停止中';$('booking-fee').textContent=num(d.settings.max_fee_yen);
+ $('booking-cutoff').textContent=`${d.first_allowed_day.replaceAll('-','/')}以降が予約対象`;
+ const toggle=$('booking-toggle');toggle.textContent=d.settings.enabled?'自動予約を停止':'自動予約を開始';toggle.classList.toggle('enabled',d.settings.enabled);toggle.disabled=false;
+ if(!d.settings.auth_checked_at&&!d.settings.enabled)feedback('ログイン確認中です。完了後に自動予約を開始できます。');
+ else if(d.settings.last_error)feedback(d.settings.last_error);
+ renderCalendar();
+ const container=$('booking-records');container.replaceChildren();
+ if(!d.reservations.length){const empty=document.createElement('p');empty.className='booking-empty';empty.textContent='まだ申し込みの記録はありません。条件に合う空きを検知すると、ここに結果が表示されます。';container.append(empty);}
+ for(const record of d.reservations.slice(0,12)){
+  const article=document.createElement('article');article.className='booking-record';const title=document.createElement('strong');title.textContent=`${record.day.replaceAll('-','/')} ${record.court} ${record.slot}`;
+  const badge=document.createElement('span');badge.className=`status-tag ${record.status==='success'?'success':'failed'}`;badge.textContent=({success:'予約完了',pending:'処理中・要確認',unknown:'結果要確認',failed:'失敗'})[record.status];
+  const small=document.createElement('small');small.textContent=`${num(record.fee)}円${record.receipt?' / 予約番号 '+record.receipt:''}`;article.append(title,badge,small);
+  if(record.error){const error=document.createElement('p');error.textContent=record.error;article.append(error);}container.append(article);
+ }
+}
+async function refreshBooking(){try{bookingData=await api('/api/booking');if(!calendarMonth)calendarMonth=bookingData.today.slice(0,7);renderBooking();}catch{feedback('予定表を読み込めませんでした。ダッシュボードを再読み込みしてください。');}}
+$('booking-toggle').addEventListener('click',()=>{if(bookingData)saveBooking('/api/booking/settings',{enabled:!bookingData.settings.enabled});});
+function moveMonth(delta){const [y,m]=calendarMonth.split('-').map(Number),d=new Date(y,m-1+delta,1);calendarMonth=dayId(d).slice(0,7);renderCalendar();}
+$('calendar-prev').addEventListener('click',()=>moveMonth(-1));$('calendar-next').addEventListener('click',()=>moveMonth(1));
+refreshBooking();setInterval(refreshBooking,10000);
