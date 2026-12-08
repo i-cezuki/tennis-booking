@@ -14,7 +14,7 @@ from urllib.parse import parse_qs, urlsplit
 from zoneinfo import ZoneInfo
 import os
 
-from src import run_history, booking_store
+from src import run_history, booking_store, shared_calendar
 from src.schedule import is_active_hour
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -139,7 +139,10 @@ class Handler(BaseHTTPRequestHandler):
             data = json.loads(self.rfile.read(length))
             path = urlsplit(self.path).path
             if path == '/api/booking/block':
-                booking_store.set_blocked(self.directory, data['day'], data['blocked'])
+                if shared_calendar.configuration(self.directory):
+                    shared_calendar.set_blocked(self.directory, data['day'], data['blocked'])
+                else:
+                    booking_store.set_blocked(self.directory, data['day'], data['blocked'])
             elif path == '/api/booking/settings':
                 if set(data) != {'enabled'} or type(data['enabled']) is not bool:
                     raise ValueError('有効・停止の指定を確認してください。')
@@ -149,7 +152,7 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 return self.json({'error': 'Not found'}, 404)
             return self.json({'ok': True})
-        except (ValueError, KeyError, TypeError) as error:
+        except (ValueError, KeyError, TypeError, shared_calendar.SyncError) as error:
             return self.json({'error': str(error)}, 400)
         except (OSError, sqlite3.Error):
             return self.json({'error': '保存できませんでした。再試行してください。'}, 503)
@@ -163,6 +166,8 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if url.path == '/api/booking':
                 data = booking_store.calendar(self.directory)
+                shared = shared_calendar.configuration(self.directory)
+                data['shared_site_url'] = shared['url'] if shared else None
                 data['csrf_token'] = BOOKING_TOKEN
                 from src.dates import weekend_and_holiday_dates_in_range
                 today = datetime.now(TZ).date()

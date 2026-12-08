@@ -4,7 +4,7 @@ from datetime import date
 import re
 import time
 
-from src import booking_credentials, booking_store as store
+from src import booking_credentials, booking_store as store, shared_calendar
 from src.dates import today_jst
 from src.scraper import TOP_PAGE_URL, navigate_to_availability_page
 
@@ -196,28 +196,33 @@ def confirmation(page, opening):
 def submit(page, directory, opening, fee):
     """Persist intent BEFORE clicking. Ambiguous results block all retries."""
     with store.submission_guard(directory):
-        reason = store.eligible(directory, opening, today_jst(), fee)
-        if reason:
-            raise BookingError(reason)
-        # Re-read the actual confirmation, including fees, at the last moment.
-        if confirmation(page, opening) != fee:
-            raise BookingError('申込直前に料金が変わりました。')
-        run_id = store.journal(directory, opening, fee)
-        try:
-            with page.expect_navigation(wait_until='domcontentloaded'):
-                page.get_by_role('button', name=re.compile(r'申込$')).click()
-            headings = page.get_by_role('heading').all_text_contents()
-            complete_heading = any('完了' in h and not any(word in h for word in ('まだ', 'していません', '確認')) for h in headings)
-            text = page.locator('body').inner_text()
-            receipt = re.search(r'(?:受付|予約|申込)番号\s*[:：]?\s*([A-Za-z0-9-]{4,})', text)
-            if not complete_heading or not receipt:
-                raise BookingError('申込後の完了画面・予約番号を確認できません。予約一覧を確認してください。')
-            store.complete(directory, run_id, 'success', receipt=receipt[1])
-            return {'status': 'success', 'fee': fee, 'receipt': receipt[1], **opening}
-        except BaseException:
-            store.complete(directory, run_id, 'unknown', error='申込を送信した可能性があります。予約一覧で確認するまで、この日の再申込は停止します。')
-            raise BookingError('申込結果の確認待ちです。二重予約防止のため、この日の自動予約を停止しました。') from None
+        shared_calendar.sync(directory, guarded=True)
+        with shared_calendar.lease(directory, opening['date']):
+            return _submit_locked(page, directory, opening, fee)
 
+
+def _submit_locked(page, directory, opening, fee):
+    reason = store.eligible(directory, opening, today_jst(), fee)
+    if reason:
+        raise BookingError(reason)
+    # Re-read the actual confirmation, including fees, at the last moment.
+    if confirmation(page, opening) != fee:
+        raise BookingError('申込直前に料金が変わりました。')
+    run_id = store.journal(directory, opening, fee)
+    try:
+        with page.expect_navigation(wait_until='domcontentloaded'):
+            page.get_by_role('button', name=re.compile(r'申込$')).click()
+        headings = page.get_by_role('heading').all_text_contents()
+        complete_heading = any('完了' in h and not any(word in h for word in ('まだ', 'していません', '確認')) for h in headings)
+        text = page.locator('body').inner_text()
+        receipt = re.search(r'(?:受付|予約|申込)番号\s*[:：]?\s*([A-Za-z0-9-]{4,})', text)
+        if not complete_heading or not receipt:
+            raise BookingError('申込後の完了画面・予約番号を確認できません。予約一覧を確認してください。')
+        store.complete(directory, run_id, 'success', receipt=receipt[1])
+        return {'status': 'success', 'fee': fee, 'receipt': receipt[1], **opening}
+    except BaseException:
+        store.complete(directory, run_id, 'unknown', error='申込を送信した可能性があります。予約一覧で確認するまで、この日の再申込は停止します。')
+        raise BookingError('申込結果の確認待ちです。二重予約防止のため、この日の自動予約を停止しました。') from None
 
 def check_login(directory):
     with session() as page:

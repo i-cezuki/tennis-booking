@@ -108,6 +108,7 @@ function renderCalendar(){
 }
 function renderBooking(){
  const d=bookingData;
+ const sharedLink=$('booking-shared-link');sharedLink.hidden=!d.shared_site_url;if(d.shared_site_url)sharedLink.href=d.shared_site_url;
  $('booking-state').textContent=d.settings.enabled?'有効':'停止中';$('booking-fee').textContent=num(d.settings.max_fee_yen);
  $('booking-cutoff').textContent=`${d.first_allowed_day.replaceAll('-','/')}以降が予約対象`;
  const toggle=$('booking-toggle');toggle.textContent=d.settings.enabled?'自動予約を停止':'自動予約を開始';toggle.classList.toggle('enabled',d.settings.enabled);toggle.disabled=false;

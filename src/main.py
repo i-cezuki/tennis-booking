@@ -82,21 +82,21 @@ def main() -> None:
         from src import booking_store
         from src.auto_booking import book_detected
         directory = Path(booking_directory)
-        if booking_store.settings(directory)["enabled"]:
-            print("[booking] automatic reservation is enabled")
-            # Re-evaluate open slots so an NG date becoming available or
-            # reaching the four-day cutoff does not miss a reservation.
-            candidates = [{"date": day, "court": court, "slot": slot}
-                          for day, courts in new_state.items()
-                          for court, slots in courts.items()
-                          for slot, symbol in slots.items() if symbol == "○"]
-            try:
+        from src import shared_calendar
+        try:
+            shared_calendar.sync(directory)
+            shared_calendar.heartbeat(directory)
+            if booking_store.settings(directory)["enabled"]:
+                print("[booking] automatic reservation is enabled")
+                candidates = [{"date": day, "court": court, "slot": slot}
+                              for day, courts in new_state.items()
+                              for court, slots in courts.items()
+                              for slot, symbol in slots.items() if symbol == "○"]
                 booking_result = book_detected(candidates, directory)
-            except Exception as error:
-                # The booking module sanitises login errors before raising.
-                print("[booking] " + str(error), file=sys.stderr)
-                if booking_store.record_error(directory, str(error)):
-                    booking_error = "自動予約でエラーが発生しました。ダッシュボードで確認してください。\n" + str(error)
+        except Exception as error:
+            print("[booking] " + str(error), file=sys.stderr)
+            if booking_store.record_error(directory, str(error)):
+                booking_error = "自動予約でエラーが発生しました。ダッシュボードで確認してください。\n" + str(error)
     message = build_message(openings) if openings else ""
     if booking_result:
         result = booking_result

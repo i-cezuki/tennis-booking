@@ -11,3 +11,6 @@ infra/terraform/terraform.tfstate.backup
 infra/terraform/*.tfplan
 .local/
 failure.png
+
+# Shared calendar has its own private Sites source repository.
+/shared-calendar-site/
