@@ -137,13 +137,37 @@ def record_setting(directory, key, value):
         db.execute('INSERT OR REPLACE INTO settings VALUES (?, ?)', (key, json.dumps(value)))
 
 
-def record_error(directory, message):
+def record_error(directory, message, *, source='booking'):
     from src.run_history import redact
     clean = redact(message)[:2000]
-    old = settings(directory)
-    notify = old.get('last_error') != clean or time.time() - old.get('last_error_notice_at', 0) > 3600
-    record_setting(directory, 'last_error', clean)
-    record_setting(directory, 'last_error_at', time.time())
-    if notify:
-        record_setting(directory, 'last_error_notice_at', time.time())
+    with connect(directory) as db:
+        db.execute('BEGIN IMMEDIATE')
+        old = {r['key']: json.loads(r['value']) for r in db.execute('SELECT * FROM settings')}
+        now = time.time()
+        notify = old.get('last_error') != clean or now - old.get('last_error_notice_at', 0) > 3600
+        values = {'last_error': clean, 'last_error_at': now, 'last_error_source': source}
+        if notify:
+            values['last_error_notice_at'] = now
+        db.executemany('INSERT OR REPLACE INTO settings VALUES (?, ?)',
+                       [(key, json.dumps(value)) for key, value in values.items()])
     return notify
+
+
+def clear_error(directory, *, source):
+    """Resolve a recovered component without hiding another component's error."""
+    with connect(directory) as db:
+        db.execute('BEGIN IMMEDIATE')
+        old = {r['key']: json.loads(r['value']) for r in db.execute('SELECT * FROM settings')}
+        message = old.get('last_error')
+        if not message:
+            return False
+        previous_source = old.get('last_error_source')
+        if previous_source is None:
+            previous_source = 'shared_calendar' if message.startswith('共有予定表') else 'booking'
+        if previous_source != source:
+            return False
+        values = {'last_error': None, 'last_error_source': None,
+                  'last_error_resolved_at': time.time()}
+        db.executemany('INSERT OR REPLACE INTO settings VALUES (?, ?)',
+                       [(key, json.dumps(value)) for key, value in values.items()])
+        return True

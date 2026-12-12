@@ -1,4 +1,5 @@
 import json
+import pytest
 from datetime import date
 from src import main as main_module
 
@@ -392,3 +393,29 @@ def test_auto_booking_runs_before_discord_and_reports_result(tmp_path, monkeypat
     monkeypatch.setattr(main_module, 'send_discord_notification', notify)
     main_module.main()
     assert events == ['book', 'notify']
+
+
+@pytest.mark.parametrize('heartbeat_fails', [False, True])
+def test_calendar_warning_resolves_only_after_full_sync(tmp_path, monkeypatch, heartbeat_fails):
+    from src import booking_store, shared_calendar
+    state = tmp_path / 'state.json'
+    state.write_text('{}')
+    monkeypatch.setenv('STATE_PATH', str(state))
+    monkeypatch.setenv('STATE_BACKEND', 'local')
+    monkeypatch.setenv('BOOKING_LOCAL_DIR', str(tmp_path))
+    monkeypatch.setenv('DISCORD_WEBHOOK_URL', 'https://example.test/webhook')
+    monkeypatch.delenv('DISCORD_WEBHOOK_SSM_PARAM', raising=False)
+    monkeypatch.setattr(main_module, 'fetch_availability', lambda dates: {})
+    monkeypatch.setattr(main_module, 'send_discord_notification', lambda *args: None)
+    booking_store.record_setting(tmp_path, 'last_error', '共有予定表の最新設定を確認できません。')
+    monkeypatch.setattr(shared_calendar, 'sync', lambda directory: None)
+    def heartbeat(directory):
+        if heartbeat_fails:
+            raise shared_calendar.SyncError('共有予定表に接続できません。')
+    monkeypatch.setattr(shared_calendar, 'heartbeat', heartbeat)
+    main_module.main()
+    error = booking_store.settings(tmp_path).get('last_error')
+    if heartbeat_fails:
+        assert error == '共有予定表に接続できません。'
+    else:
+        assert error is None

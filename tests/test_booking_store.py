@@ -49,3 +49,28 @@ def test_fee_setting_cannot_exceed_authorized_limit(tmp_path):
         store.configure(tmp_path, max_fee_yen=2401)
     with pytest.raises(ValueError):
         store.set_blocked(tmp_path, '2026-02-30', True)
+
+
+@pytest.mark.parametrize('legacy', [True, False])
+def test_shared_calendar_recovery_clears_only_its_error(tmp_path, legacy):
+    message = '共有予定表の最新設定を確認できないため、自動予約を見送ります。'
+    if legacy:
+        store.record_setting(tmp_path, 'last_error', message)
+    else:
+        assert store.record_error(tmp_path, message, source='shared_calendar')
+        assert not store.record_error(tmp_path, message, source='shared_calendar')
+    assert store.clear_error(tmp_path, source='shared_calendar')
+    assert store.settings(tmp_path)['last_error'] is None
+    assert store.settings(tmp_path)['last_error_resolved_at'] > 0
+    assert not store.clear_error(tmp_path, source='shared_calendar')
+
+
+@pytest.mark.parametrize('legacy', [True, False])
+def test_calendar_recovery_preserves_unknown_booking_error(tmp_path, legacy):
+    message = '申し込み結果を確認できません。'
+    if legacy:
+        store.record_setting(tmp_path, 'last_error', message)
+    else:
+        store.record_error(tmp_path, message)
+    assert not store.clear_error(tmp_path, source='shared_calendar')
+    assert store.settings(tmp_path)['last_error'] == message

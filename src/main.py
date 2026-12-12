@@ -86,6 +86,7 @@ def main() -> None:
         try:
             shared_calendar.sync(directory)
             shared_calendar.heartbeat(directory)
+            booking_store.clear_error(directory, source='shared_calendar')
             if booking_store.settings(directory)["enabled"]:
                 print("[booking] automatic reservation is enabled")
                 candidates = [{"date": day, "court": court, "slot": slot}
@@ -95,7 +96,8 @@ def main() -> None:
                 booking_result = book_detected(candidates, directory)
         except Exception as error:
             print("[booking] " + str(error), file=sys.stderr)
-            if booking_store.record_error(directory, str(error)):
+            source = 'shared_calendar' if isinstance(error, shared_calendar.SyncError) else 'booking'
+            if booking_store.record_error(directory, str(error), source=source):
                 booking_error = "自動予約でエラーが発生しました。ダッシュボードで確認してください。\n" + str(error)
     message = build_message(openings) if openings else ""
     if booking_result:

@@ -114,6 +114,7 @@ function renderBooking(){
  const toggle=$('booking-toggle');toggle.textContent=d.settings.enabled?'自動予約を停止':'自動予約を開始';toggle.classList.toggle('enabled',d.settings.enabled);toggle.disabled=false;
  if(!d.settings.auth_checked_at&&!d.settings.enabled)feedback('ログイン確認中です。完了後に自動予約を開始できます。');
  else if(d.settings.last_error)feedback(d.settings.last_error);
+ else if(!bookingBusy)feedback('');
  renderCalendar();
  const container=$('booking-records');container.replaceChildren();
  if(!d.reservations.length){const empty=document.createElement('p');empty.className='booking-empty';empty.textContent='まだ申し込みの記録はありません。条件に合う空きを検知すると、ここに結果が表示されます。';container.append(empty);}

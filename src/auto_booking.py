@@ -248,6 +248,6 @@ def book_detected(openings, directory):
                 print('[booking] skipped: ' + reason)
                 return None
             result = submit(page, directory, opening, fee)
-            store.record_setting(directory, 'last_error', None)
+            store.clear_error(directory, source='booking')
             return result
     return None
