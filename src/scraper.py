@@ -4,7 +4,7 @@ import socket
 import sys
 import tempfile
 import unicodedata
-from datetime import date
+from datetime import date, datetime, timedelta
 
 from src.dates import parse_japanese_date
 
@@ -79,10 +79,63 @@ def extract_date_tables(page) -> dict:
     return result
 
 
-def navigate_to_availability_page(page, target_dates: list[date], *, from_current_menu=False) -> None:
+def select_target_dates(page, target_dates: list[date]) -> set[str]:
+    """Select requested operating days; return only explicitly closed dates.
+
+    A closed facility has no checkbox and no time-slot table on the next
+    page. Never infer closure merely from a missing checkbox or table.
+    """
+    from playwright.sync_api import expect
+
+    table = page.locator('table').first
+    headers = table.locator('tr').first.locator('th, td')
+    # 表示 refreshes the grid asynchronously. Wait for the two-week grid,
+    # rather than reading the previous one-week response during the refresh.
+    expect(headers).to_have_count(16)
+    start = datetime.strptime(page.locator('#dpStartDate').input_value(), '%Y/%m/%d').date()
+    row = page.get_by_role('row').filter(has=page.get_by_role('cell', name=COURT_ROW_NAME, exact=True))
+    expect(row).to_have_count(1)
+    cells = row.get_by_role('cell')
+    expect(cells).to_have_count(16)
+    columns = {}
+    for index in range(2, 16):
+        day = start + timedelta(days=index - 2)
+        text = headers.nth(index).inner_text().strip().split()
+        if not text or text[0] != str(day.day):
+            raise RuntimeError('施設別空き状況の日付見出しを確認できません。')
+        columns[day] = cells.nth(index)
+    if not set(target_dates) <= columns.keys():
+        raise RuntimeError('監視対象の日付が施設別空き状況の範囲内にありません。')
+
+    # A logged-in browser may restore a prior selection. Select exactly the
+    # requested dates, including when called by the automatic booking flow.
+    for checkbox in row.get_by_role('checkbox').all():
+        if checkbox.is_checked():
+            checkbox.set_checked(False, force=True)
+    closed = set()
+    for day in target_dates:
+        cell = columns[day]
+        checkbox = cell.get_by_role('checkbox')
+        if checkbox.count() == 0 and cell.inner_text().strip() == '休館':
+            closed.add(day.isoformat())
+            continue
+        if checkbox.count() != 1 or not checkbox.is_enabled():
+            raise RuntimeError(f'{day.isoformat()} の選択欄または休館表示を確認できません。')
+        value = checkbox.get_attribute('value') or ''
+        if not value.startswith(day.strftime('%Y%m%d')):
+            raise RuntimeError('施設別空き状況の選択欄と日付が一致しません。')
+        checkbox.check(force=True)
+        if not checkbox.is_checked():
+            raise RuntimeError('施設別空き状況の日付を選択できません。')
+    return closed
+
+
+def navigate_to_availability_page(page, target_dates: list[date], *, from_current_menu=False) -> set[str]:
     """Drive `page` from the top page to the 時間帯別空き状況 page with
     `target_dates` selected for 駒場庭球場. After this call, page.content()
     contains the date-block tables that extract_date_tables() expects.
+    Returns dates explicitly marked 休館, which have no time-slot tables.
+    If all requested dates are closed, stay on the facility grid.
     """
     if not from_current_menu:
         page.goto(TOP_PAGE_URL)
@@ -106,30 +159,9 @@ def navigate_to_availability_page(page, target_dates: list[date], *, from_curren
     page.get_by_role("radio", name="2週間").check()
     page.get_by_role("button", name="表示").click()
 
-    table = page.locator("table").first
-    header_row = table.locator("tr").first
-    header_row.locator("th, td").first.wait_for()
-    header_cells = header_row.locator("th, td").all()
-    target_days = {d.day for d in target_dates}
-    matching_columns = [
-        i for i, cell in enumerate(header_cells)
-        if any(str(day) == cell.inner_text().strip().split()[0] for day in target_days)
-    ]
-
-    court_row = page.get_by_role("row").filter(
-        has=page.get_by_role("cell", name=COURT_ROW_NAME)
-    )
-    row_cells = court_row.get_by_role("cell").all()
-    for col_index in matching_columns:
-        checkbox = row_cells[col_index].get_by_role("checkbox")
-        if checkbox.count() > 0:
-            # Each checkbox is visually a toggle switch whose <label>
-            # overlaps and intercepts pointer events, so a plain click is
-            # rejected as not actionable. force=True still dispatches a
-            # real click at the checkbox's coordinates, which the browser
-            # forwards from the overlapping <label> to the input exactly
-            # as a real user click would.
-            checkbox.check(force=True)
+    closed = select_target_dates(page, target_dates)
+    if len(closed) == len(target_dates):
+        return closed
 
     # This click is a full page navigation (施設別空き状況 -> 時間帯別空き状況),
     # unlike the 表示 click above. Wrap it so we wait for that navigation
@@ -137,6 +169,7 @@ def navigate_to_availability_page(page, target_dates: list[date], *, from_curren
     # still-live previous page.
     with page.expect_navigation():
         page.get_by_role("link", name="次へ進む").click()
+    return closed
 
 
 def validate_extraction_result(result: dict, target_dates: list[date]) -> None:
@@ -273,8 +306,16 @@ def fetch_availability(target_dates: list[date]) -> dict:
         )
         page = browser.new_page()
         try:
-            navigate_to_availability_page(page, target_dates)
-            result = extract_date_tables(page)
+            closed = navigate_to_availability_page(page, target_dates)
+            # Closed days are successful observations with no bookable slots.
+            # They are never synthesized from absent detail tables.
+            if closed:
+                print(f"[info] confirmed closed dates: {', '.join(sorted(closed))}")
+            result = {} if closed == {d.isoformat() for d in target_dates} else extract_date_tables(page)
+            for day in closed or ():
+                if day in result:
+                    raise RuntimeError('休館日と時間帯別空き状況が矛盾しています。')
+                result[day] = {}
             validate_extraction_result(result, target_dates)
             return result
         except Exception:

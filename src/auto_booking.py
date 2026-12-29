@@ -28,6 +28,19 @@ def _menu_multiple(page):
         page.get_by_role('link', name=re.compile(r'メニュー$')).first.click()
 
 
+def dismiss_login_notices(page):
+    """Close the site's Remodal notices as well as Bootstrap-style dialogs."""
+    from playwright.sync_api import expect
+
+    page.wait_for_load_state('load')
+    for close in page.locator('.remodal-close, .modal .close, .modal [data-dismiss="modal"]').all():
+        if close.is_visible():
+            close.click()
+    # Closing animates the overlay. Do not click through it or force a
+    # reservation action while it is still covering the menu.
+    expect(page.locator('.remodal-overlay:visible, .modal-backdrop:visible')).to_have_count(0)
+
+
 def login(page):
     credentials = booking_credentials.load()
     stage = '入口'
@@ -45,9 +58,8 @@ def login(page):
         _advance(page, re.compile('ログイン'))
         stage = 'ログイン完了確認'
         page.get_by_role('link', name=re.compile('ログアウト')).wait_for(timeout=10000)
-        for close in page.locator('.modal .close, .modal [data-dismiss="modal"]').all():
-            if close.is_visible():
-                close.click()
+        stage = 'お知らせを閉じる'
+        dismiss_login_notices(page)
     except Exception as error:
         # Playwright call logs can include filled values. Discard the entire
         # original exception, including __context__, at the login boundary.
@@ -112,7 +124,9 @@ def _set_checkbox(page, checkbox, checked):
 
 def choose_slot(page, opening):
     _menu(page)
-    navigate_to_availability_page(page, [date.fromisoformat(opening['date'])], from_current_menu=True)
+    closed = navigate_to_availability_page(page, [date.fromisoformat(opening['date'])], from_current_menu=True)
+    if closed:
+        raise BookingError('対象日は予約サイトで休館と表示されています。')
     # Clear any restored selection before choosing exactly one cell.
     for checkbox in page.get_by_role('checkbox').all():
         if checkbox.is_checked():

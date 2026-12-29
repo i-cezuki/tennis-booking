@@ -33,6 +33,23 @@ def test_confirmation_reads_exact_day_court_slot_fee_and_people(page):
     assert booking.confirmation(page, OPENING) == 1200
 
 
+def test_closed_day_is_rejected_before_selecting_a_slot(page, monkeypatch):
+    monkeypatch.setattr(booking, '_menu', lambda page: None)
+    monkeypatch.setattr(booking, 'navigate_to_availability_page', lambda *args, **kwargs: {OPENING['date']})
+    with pytest.raises(booking.BookingError, match='休館'):
+        booking.choose_slot(page, OPENING)
+
+
+def test_login_notice_closes_remodal_and_waits_for_overlay(page):
+    page.set_content('''<div class="remodal-overlay" style="position:fixed;inset:0">
+        <div class="remodal"><a class="remodal-close" href="#"
+        onclick="setTimeout(()=>this.closest('.remodal-overlay').style.display='none',100);return false">×</a>
+        お知らせ</div></div>
+        <div class="remodal-overlay" style="display:none"><a class="remodal-close">×</a></div>''')
+    booking.dismiss_login_notices(page)
+    assert page.locator('.remodal-overlay:visible').count() == 0
+
+
 @pytest.mark.parametrize('overrides', [
     {'day': '2026/12/13(日)'}, {'court': 'Ａ面'}, {'slot': '13:00～15:00'},
     {'application': '利用目的「ソフトテニス」、利用人数「2人」'},
